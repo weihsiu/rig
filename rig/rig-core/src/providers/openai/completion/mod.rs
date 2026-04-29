@@ -1115,11 +1115,14 @@ impl TryFrom<OpenAIRequestParams> for CompletionRequest {
             })
             .collect();
 
-        // Some OpenAI-compatible backends such as llama.cpp will skip tool execution
-        // if `response_format` is sent on the first turn alongside tools. Delay the
-        // schema until after the conversation contains a tool result.
-        let should_apply_response_format =
-            output_schema.is_some() && (tools.is_empty() || history_has_tool_result);
+        // True OpenAI honors `response_format` alongside `tools` on every turn —
+        // the model returns a tool_call when it picks a tool and a schema-formatted
+        // message when it replies. The previous gate (skipping the schema until a
+        // tool result lands in history) was a defensive workaround for OpenAI-compat
+        // backends like llama.cpp that drop tool execution when both are present;
+        // it costs an extra round-trip on every clean reply against true OpenAI and
+        // breaks structured-output use cases that need a schema on every turn.
+        let should_apply_response_format = output_schema.is_some();
 
         // Map output_schema to OpenAI's response_format and merge into additional_params
         let additional_params = if let Some(schema) = output_schema
